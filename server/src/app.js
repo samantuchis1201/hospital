@@ -16,15 +16,35 @@ const adminRoutes = require('./routes/admin.routes');
 
 const app = express();
 
+const allowedOrigins = [
+  env.CLIENT_URL,
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+]
+  .filter(Boolean)
+  .map((url) => url.replace(/\/+$/, ''));
+
 app.use(helmet({ crossOriginResourcePolicy: false }));
-app.use(cors({ origin: true, credentials: true }));
+app.use(
+  cors({
+    origin(origin, callback) {
+      if (!origin) return callback(null, true);
+      const cleanOrigin = origin.replace(/\/+$/, '');
+      if (allowedOrigins.includes(cleanOrigin)) {
+        return callback(null, true);
+      }
+      return callback(new Error(`Origen no permitido por CORS: ${origin}`));
+    },
+    credentials: true,
+  })
+);
 app.use(express.json({ limit: '2mb' }));
 
 if (env.NODE_ENV !== 'test') {
   app.use('/api/', rateLimit({ windowMs: 15 * 60 * 1000, max: 400 }));
 }
 
-app.get('/api/health', (_req, res) => {
+const healthHandler = (_req, res) => {
   res.json({
     status: 'ok',
     service: 'Hospitales Valmont API',
@@ -32,16 +52,24 @@ app.get('/api/health', (_req, res) => {
     gemini_enabled: Boolean(env.GEMINI_API_KEY),
     mercadopago_live: Boolean(env.MP_ACCESS_TOKEN),
   });
-});
+};
 
-app.use('/api/auth', authRoutes);
-app.use('/api/catalog', catalogRoutes);
-app.use('/api/appointments', appointmentsRoutes);
-app.use('/api/payments', paymentsRoutes);
-app.use('/api/qr', qrRoutes);
-app.use('/api/ai', aiRoutes);
-app.use('/api/portal', portalRoutes);
-app.use('/api/admin', adminRoutes);
+app.get('/api/health', healthHandler);
+app.get('/health', healthHandler);
+
+const mountRoutes = (prefix = '') => {
+  app.use(`${prefix}/auth`, authRoutes);
+  app.use(`${prefix}/catalog`, catalogRoutes);
+  app.use(`${prefix}/appointments`, appointmentsRoutes);
+  app.use(`${prefix}/payments`, paymentsRoutes);
+  app.use(`${prefix}/qr`, qrRoutes);
+  app.use(`${prefix}/ai`, aiRoutes);
+  app.use(`${prefix}/portal`, portalRoutes);
+  app.use(`${prefix}/admin`, adminRoutes);
+};
+
+mountRoutes('/api');
+mountRoutes('');
 
 app.use((_req, res) => res.status(404).json({ error: 'Endpoint no encontrado.' }));
 app.use(errorHandler);
